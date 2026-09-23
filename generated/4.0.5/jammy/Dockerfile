@@ -35,6 +35,42 @@ RUN set -eux; \
         ca-certificates \
         curl; \
     \
+    # FB 3.0 only: provide libtommath.so.0 and libncurses5/libtinfo5 BEFORE running the installer.
+    #   The installer sets the SYSDBA password with 'gsec', which cannot start without them.
+    #   See DECISIONS.md D-019 and https://github.com/FirebirdSQL/firebird-docker/issues/47
+    if [ "$FIREBIRD_MAJOR" = "3" ]; then \
+        # Fix libtommath -- https://github.com/FirebirdSQL/firebird/issues/5716#issuecomment-826239174
+        MULTIARCH=$(dpkg-architecture -qDEB_HOST_MULTIARCH 2>/dev/null || echo "$(uname -m)-linux-gnu"); \
+        ln -sf /usr/lib/$MULTIARCH/libtommath.so.1 /usr/lib/$MULTIARCH/libtommath.so.0; \
+        \
+        # libncurses5/libtinfo5 were dropped from apt on Debian Trixie and Ubuntu Noble; pull them from the previous release pool.
+        #   See DECISIONS.md D-017, D-023 and https://github.com/FirebirdSQL/firebird-docker/issues/42
+        . /etc/os-release; \
+        case "$ID-$VERSION_CODENAME" in \
+            debian-bookworm|ubuntu-jammy) \
+                apt-get install -y --no-install-recommends libtinfo5 libncurses5 \
+                ;; \
+            debian-trixie) \
+                curl -fSL -o /tmp/libtinfo5.deb http://deb.debian.org/debian/pool/main/n/ncurses/libtinfo5_6.4-4_amd64.deb; \
+                curl -fSL -o /tmp/libncurses5.deb http://deb.debian.org/debian/pool/main/n/ncurses/libncurses5_6.4-4_amd64.deb; \
+                dpkg -i /tmp/libtinfo5.deb /tmp/libncurses5.deb; \
+                rm -f /tmp/libtinfo5.deb /tmp/libncurses5.deb \
+                ;; \
+            ubuntu-noble) \
+                curl -fSL -o /tmp/libtinfo5.deb https://launchpad.net/ubuntu/+archive/primary/+files/libtinfo5_6.3-2ubuntu0.4_amd64.deb; \
+                curl -fSL -o /tmp/libncurses5.deb https://launchpad.net/ubuntu/+archive/primary/+files/libncurses5_6.3-2ubuntu0.4_amd64.deb; \
+                echo "ced0914b02b9ea9b1a221c1d273eb454dbb2630a9a2976043044a99be5495a28  /tmp/libtinfo5.deb" | sha256sum -c -; \
+                echo "8f6b2c20b89e6e55bb3592cba2eab77fcb654a8f1485ed595bebc697863de9fc  /tmp/libncurses5.deb" | sha256sum -c -; \
+                dpkg -i /tmp/libtinfo5.deb /tmp/libncurses5.deb; \
+                rm -f /tmp/libtinfo5.deb /tmp/libncurses5.deb \
+                ;; \
+            *) \
+                echo "FB3: no libncurses5 provisioning path for $ID-$VERSION_CODENAME" >&2; \
+                exit 1 \
+                ;; \
+        esac; \
+    fi; \
+    \
     # Download
     ARCH=$(dpkg --print-architecture); \
     case "$ARCH" in \
@@ -67,56 +103,6 @@ RUN set -eux; \
     apt-get purge -y --auto-remove curl ca-certificates; \
     apt-get clean; \
     rm -rf /var/lib/apt/lists/*
-
-# Fix libtommath for FB 3.0 -- https://github.com/FirebirdSQL/firebird/issues/5716#issuecomment-826239174
-RUN set -eux; \
-    ARCH=$(dpkg-architecture -qDEB_HOST_MULTIARCH 2>/dev/null || echo "$(uname -m)-linux-gnu"); \
-    [ $FIREBIRD_MAJOR -eq 3 ] && ln -sf /usr/lib/$ARCH/libtommath.so.1 /usr/lib/$ARCH/libtommath.so.0 || true
-
-# FB 3.0 needs libncurses5/libtinfo5. On Debian Trixie and Ubuntu Noble those
-# packages were dropped from apt; pull them from the previous release pool.
-# See DECISIONS.md D-017, D-023 and https://github.com/FirebirdSQL/firebird-docker/issues/42
-RUN set -eux; \
-    if [ "$FIREBIRD_MAJOR" = "3" ]; then \
-        . /etc/os-release; \
-        case "$ID-$VERSION_CODENAME" in \
-            debian-bookworm|debian-bullseye|ubuntu-jammy) \
-                apt-get update; \
-                apt-get install -y --no-install-recommends libtinfo5 libncurses5; \
-                rm -rf /var/lib/apt/lists/* \
-                ;; \
-            debian-trixie) \
-                apt-get update; \
-                apt-get install -y --no-install-recommends ca-certificates curl; \
-                cd /tmp; \
-                curl -fSL -O http://deb.debian.org/debian/pool/main/n/ncurses/libtinfo5_6.4-4_amd64.deb; \
-                curl -fSL -O http://deb.debian.org/debian/pool/main/n/ncurses/libncurses5_6.4-4_amd64.deb; \
-                dpkg -i libtinfo5_6.4-4_amd64.deb libncurses5_6.4-4_amd64.deb; \
-                rm -f libtinfo5_6.4-4_amd64.deb libncurses5_6.4-4_amd64.deb; \
-                apt-get purge -y --auto-remove curl ca-certificates; \
-                apt-get clean; \
-                rm -rf /var/lib/apt/lists/* \
-                ;; \
-            ubuntu-noble) \
-                apt-get update; \
-                apt-get install -y --no-install-recommends ca-certificates curl; \
-                cd /tmp; \
-                curl -fSL -O https://launchpad.net/ubuntu/+archive/primary/+files/libtinfo5_6.3-2ubuntu0.4_amd64.deb; \
-                curl -fSL -O https://launchpad.net/ubuntu/+archive/primary/+files/libncurses5_6.3-2ubuntu0.4_amd64.deb; \
-                echo "ced0914b02b9ea9b1a221c1d273eb454dbb2630a9a2976043044a99be5495a28  libtinfo5_6.3-2ubuntu0.4_amd64.deb" | sha256sum -c -; \
-                echo "8f6b2c20b89e6e55bb3592cba2eab77fcb654a8f1485ed595bebc697863de9fc  libncurses5_6.3-2ubuntu0.4_amd64.deb" | sha256sum -c -; \
-                dpkg -i libtinfo5_6.3-2ubuntu0.4_amd64.deb libncurses5_6.3-2ubuntu0.4_amd64.deb; \
-                rm -f libtinfo5_6.3-2ubuntu0.4_amd64.deb libncurses5_6.3-2ubuntu0.4_amd64.deb; \
-                apt-get purge -y --auto-remove curl ca-certificates; \
-                apt-get clean; \
-                rm -rf /var/lib/apt/lists/* \
-                ;; \
-            *) \
-                echo "FB3: no libncurses5 provisioning path for $ID-$VERSION_CODENAME" >&2; \
-                exit 1 \
-                ;; \
-        esac; \
-    fi
 
 # System path
 ENV PATH=/opt/firebird/bin:$PATH
