@@ -75,7 +75,7 @@ RUN set -eux; \
 
 # FB 3.0 needs libncurses5/libtinfo5. On Debian Trixie and Ubuntu Noble those
 # packages were dropped from apt; pull them from the previous release pool.
-# See DECISIONS.md D-017 and https://github.com/FirebirdSQL/firebird-docker/issues/42
+# See DECISIONS.md D-017, D-023 and https://github.com/FirebirdSQL/firebird-docker/issues/42
 RUN set -eux; \
     if [ "$FIREBIRD_MAJOR" = "3" ]; then \
         . /etc/os-release; \
@@ -101,10 +101,12 @@ RUN set -eux; \
                 apt-get update; \
                 apt-get install -y --no-install-recommends ca-certificates curl; \
                 cd /tmp; \
-                curl -fSL -O http://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.3-2ubuntu0.3_amd64.deb; \
-                curl -fSL -O http://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libncurses5_6.3-2ubuntu0.3_amd64.deb; \
-                dpkg -i libtinfo5_6.3-2ubuntu0.3_amd64.deb libncurses5_6.3-2ubuntu0.3_amd64.deb; \
-                rm -f libtinfo5_6.3-2ubuntu0.3_amd64.deb libncurses5_6.3-2ubuntu0.3_amd64.deb; \
+                curl -fSL -O https://launchpad.net/ubuntu/+archive/primary/+files/libtinfo5_6.3-2ubuntu0.4_amd64.deb; \
+                curl -fSL -O https://launchpad.net/ubuntu/+archive/primary/+files/libncurses5_6.3-2ubuntu0.4_amd64.deb; \
+                echo "ced0914b02b9ea9b1a221c1d273eb454dbb2630a9a2976043044a99be5495a28  libtinfo5_6.3-2ubuntu0.4_amd64.deb" | sha256sum -c -; \
+                echo "8f6b2c20b89e6e55bb3592cba2eab77fcb654a8f1485ed595bebc697863de9fc  libncurses5_6.3-2ubuntu0.4_amd64.deb" | sha256sum -c -; \
+                dpkg -i libtinfo5_6.3-2ubuntu0.4_amd64.deb libncurses5_6.3-2ubuntu0.4_amd64.deb; \
+                rm -f libtinfo5_6.3-2ubuntu0.4_amd64.deb libncurses5_6.3-2ubuntu0.4_amd64.deb; \
                 apt-get purge -y --auto-remove curl ca-certificates; \
                 apt-get clean; \
                 rm -rf /var/lib/apt/lists/* \
