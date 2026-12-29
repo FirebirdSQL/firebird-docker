@@ -31,6 +31,26 @@ function Select-TestDistro([string[]]$Distros, [string]$DefaultDistro) {
     return $Distros | Select-Object -First 1
 }
 
+# Image results: status of each image ("{version}/{distro}") on this architecture, shared by the Build, Test and
+# Push-Digests tasks. Status: 'built', 'build-failed', 'passed' or 'test-failed'. See DECISIONS.md D-025.
+function Read-ImageResults([string]$Path) {
+    if (-not (Test-Path $Path)) {
+        return @{}
+    }
+    return Get-Content $Path -Raw | ConvertFrom-Json -AsHashtable
+}
+
+function Save-ImageResults([string]$Path, [System.Collections.IDictionary]$Results) {
+    New-Item -ItemType Directory (Split-Path $Path) -Force > $null
+    $Results | ConvertTo-Json | Out-File $Path -Encoding UTF8
+}
+
+# Returns the architectures expected for an image that have no digest. An image must be published only when
+# there are none: otherwise its tags would lose an architecture they already had.
+function Get-MissingArchs([string[]]$ExpectedArchs, [System.Collections.IDictionary]$Digests) {
+    return @($ExpectedArchs | Where-Object { -not $Digests[$_] })
+}
+
 # Deterministic tag generation. See DECISIONS.md for rationale.
 function Get-ImageTags {
     param(

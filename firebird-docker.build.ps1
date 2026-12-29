@@ -18,6 +18,19 @@ param(
 
 $outputFolder = './generated'
 
+# Status of each image on the host architecture. Written by 'Build' and 'Test', read by 'Test' and 'Push-Digests'.
+function Get-ImageResultsPath([string]$Arch) {
+    return Join-Path $outputFolder "results-$Arch.json"
+}
+
+# Fails the current task if there are failed images. Called only after all the images were processed.
+function Assert-NoFailedImages([string[]]$Failed, [string]$Action) {
+    if ($Failed) {
+        $Failed | ForEach-Object { Write-Build Red "  $Action failed: $_" }
+        throw "$Action failed for $($Failed.Count) image(s): $($Failed -join ', ')"
+    }
+}
+
 # Effective image prefix: Registry overrides the default Docker Hub org
 $script:imagePrefix = if ($Registry) { $Registry } else { 'firebirdsql' }
 
@@ -281,6 +294,7 @@ task Prepare FilteredAssets, {
 }
 
 # Synopsis: Build all docker images (can be filtered using command-line options).
+# A failed image does not stop the others: the task fails at the end, listing the failed images.
 task Build Prepare, {
     $PSStyle.OutputRendering = 'PlainText'
     $config = $script:assetsData.config
@@ -289,6 +303,9 @@ task Build Prepare, {
 
     # Detect host architecture
     $hostArch = if ($IsLinux) { (dpkg --print-architecture 2>$null) ?? 'amd64' } else { 'amd64' }
+
+    $results = [ordered]@{}
+    $failed = [System.Collections.Generic.List[string]]::new()
 
     $assets | ForEach-Object {
         $asset = $_
@@ -300,6 +317,7 @@ task Build Prepare, {
             $distributionFolder = Join-Path $versionFolder $distribution
             $imageTags = $asset.tags.$distribution
             $hasArm64 = ($null -ne $asset.releases.arm64)
+            $key = "$($asset.version)/$distribution"
 
             # Build for host architecture
             if ($hostArch -eq 'amd64') {
@@ -313,7 +331,14 @@ task Build Prepare, {
                     $distributionFolder
                 )
                 Write-Build Cyan "----- [$($asset.version) / $distribution / amd64] -----"
-                exec { & docker $buildArgs *>&1 }
+                try {
+                    exec { & docker $buildArgs *>&1 }
+                    $results[$key] = 'built'
+                } catch {
+                    Write-Build Red "Build failed: $key ($_)"
+                    $results[$key] = 'build-failed'
+                    $failed.Add($key)
+                }
             }
 
             if ($hasArm64 -and $hostArch -eq 'arm64') {
@@ -327,13 +352,24 @@ task Build Prepare, {
                     $distributionFolder
                 )
                 Write-Build Cyan "----- [$($asset.version) / $distribution / arm64] -----"
-                exec { & docker $buildArgs *>&1 }
+                try {
+                    exec { & docker $buildArgs *>&1 }
+                    $results[$key] = 'built'
+                } catch {
+                    Write-Build Red "Build failed: $key ($_)"
+                    $results[$key] = 'build-failed'
+                    $failed.Add($key)
+                }
             }
         }
     }
+
+    Save-ImageResults -Path (Get-ImageResultsPath $hostArch) -Results $results
+    Assert-NoFailedImages -Failed $failed -Action 'Build'
 }
 
 # Synopsis: Run all tests (can be filtered using command-line options).
+# Images that failed to build are skipped. A failed version does not stop the others: the task fails at the end.
 task Test FilteredAssets, {
     $imagePrefix = $script:imagePrefix
     $imageName = 'firebird'
@@ -349,6 +385,10 @@ task Test FilteredAssets, {
         $TestFilter = '*'
     }
 
+    $resultsPath = Get-ImageResultsPath $hostArch
+    $results = Read-ImageResults $resultsPath
+    $failed = [System.Collections.Generic.List[string]]::new()
+
     $assets | ForEach-Object {
         $asset = $_
         $hasArm64 = ($null -ne $asset.releases.arm64)
@@ -361,6 +401,12 @@ task Test FilteredAssets, {
         }
 
         # Only one image per version is tested, to keep CI time reasonable.
+        $distros = @($distros | Where-Object { $results["$($asset.version)/$_"] -ne 'build-failed' })
+        if (-not $distros) {
+            Write-Build Red "----- [$($asset.version)] skipped (no image was built) -----"
+            $failed.Add($asset.version)
+            return
+        }
         $distribution = Select-TestDistro -Distros $distros -DefaultDistro $script:assetsData.config.defaultDistro
         $tag = $asset.tags.$distribution | Select-Object -First 1
 
@@ -369,8 +415,25 @@ task Test FilteredAssets, {
         # Test host architecture
         $env:FULL_IMAGE_NAME = "$imagePrefix/${imageName}-${hostArch}:${tag}"
         Write-Verbose "  Image: $($env:FULL_IMAGE_NAME)"
-        Invoke-Build $TestFilter $testFile
+        $status = 'passed'
+        try {
+            Invoke-Build $TestFilter $testFile
+        } catch {
+            Write-Build Red "Tests failed: $($asset.version)/$distribution ($_)"
+            $status = 'test-failed'
+            $failed.Add("$($asset.version)/$distribution")
+        }
+
+        # The result applies to all the images of this version recorded by 'Build'.
+        #   A partial run (-TestFilter) cannot approve them.
+        if ($status -eq 'test-failed' -or $TestFilter -eq '*') {
+            $distros | ForEach-Object { "$($asset.version)/$_" } | Where-Object { $results.Contains($_) } |
+                ForEach-Object { $results[$_] = $status }
+        }
     }
+
+    Save-ImageResults -Path $resultsPath -Results $results
+    Assert-NoFailedImages -Failed $failed -Action 'Test'
 }
 
 # Synopsis: Test published images pulled directly from a registry (requires -Registry).
@@ -446,12 +509,15 @@ task Publish-Direct FilteredAssets, {
 
 # Synopsis: Push images by digest — no tags created in registry. Saves digest mapping to file.
 # Run on each arch runner after Build and Test. Upload generated/digests-*.json as artifact.
+# Only images that were built and whose version passed all the tests are pushed.
 task Push-Digests FilteredAssets, {
     $imagePrefix = $script:imagePrefix
     $imageName = 'firebird'
     $hostArch = if ($IsLinux) { (dpkg --print-architecture 2>$null) ?? 'amd64' } else { 'amd64' }
 
+    $results = Read-ImageResults (Get-ImageResultsPath $hostArch)
     $digests = [ordered]@{}
+    $failed = [System.Collections.Generic.List[string]]::new()
 
     $assets | ForEach-Object {
         $asset = $_
@@ -470,6 +536,12 @@ task Push-Digests FilteredAssets, {
             $distributionFolder = Join-Path $versionFolder $distribution
             $key = "$($asset.version)/$distribution"
 
+            if ($results[$key] -ne 'passed') {
+                Write-Build Yellow "----- [$($asset.version) / $distribution / $hostArch] not pushed (status: $($results[$key] ?? 'not tested')) -----"
+                $failed.Add($key)
+                return
+            }
+
             # Push once per version+distro (all tags share the same image)
             if (-not $digests.Contains($key)) {
                 Write-Build Cyan "----- [$($asset.version) / $distribution / $hostArch → push-by-digest] -----"
@@ -485,7 +557,13 @@ task Push-Digests FilteredAssets, {
                     '--progress=plain'
                     $distributionFolder
                 )
-                exec { & docker $buildArgs *>&1 }
+                try {
+                    exec { & docker $buildArgs *>&1 }
+                } catch {
+                    Write-Build Red "Push failed: $key ($_)"
+                    $failed.Add($key)
+                    return
+                }
 
                 $metadata = Get-Content $metadataFile -Raw | ConvertFrom-Json
                 $digest = $metadata.'containerimage.digest'
@@ -496,15 +574,22 @@ task Push-Digests FilteredAssets, {
         }
     }
 
+    if ($digests.Count -eq 0) {
+        throw 'No image was pushed.'
+    }
+
     # Save digests to file for artifact upload
     $digestFile = Join-Path $outputFolder "digests-$hostArch.json"
     New-Item -ItemType Directory (Split-Path $digestFile) -Force > $null
     $digests | ConvertTo-Json | Out-File $digestFile -Encoding UTF8
     Write-Build Green "Digests saved to $digestFile ($($digests.Count) images)"
+
+    Assert-NoFailedImages -Failed $failed -Action 'Push'
 }
 
 # Synopsis: Create and push multi-arch manifests from digest files (run once after all arch builds complete).
 # Requires digest files in generated/digests-{arch}.json (uploaded as artifacts by Push-Digests).
+# An image without a digest for every architecture in assets.json is skipped: its tags keep the last published image.
 task Publish-Manifests FilteredAssets, {
     $imagePrefix = $script:imagePrefix
     $imageName = 'firebird'
@@ -542,9 +627,11 @@ task Publish-Manifests FilteredAssets, {
     $amd64Digests = Read-DigestFile $amd64DigestFile -required $true
     $arm64Digests = Read-DigestFile $arm64DigestFile -required $false
 
+    $failed = [System.Collections.Generic.List[string]]::new()
+
     $assets | ForEach-Object {
         $asset = $_
-        $hasArm64 = ($null -ne $asset.releases.arm64)
+        $expectedArchs = @($asset.releases | Get-Member -MemberType NoteProperty | ForEach-Object { $_.Name })
 
         Write-Build Magenta "----- [$($asset.version)] -----"
 
@@ -553,29 +640,31 @@ task Publish-Manifests FilteredAssets, {
             $imageTags = $asset.tags.$distribution
             $key = "$($asset.version)/$distribution"
 
-            $amd64Digest = $amd64Digests.$key
-            if (-not $amd64Digest) {
-                Write-Build Yellow "  Skipping $key (no amd64 digest found)"
+            $digests = @{ amd64 = $amd64Digests.$key; arm64 = $arm64Digests.$key }
+            $missingArchs = Get-MissingArchs -ExpectedArchs $expectedArchs -Digests $digests
+            if ($missingArchs) {
+                Write-Build Yellow "  Skipping $key (no digest for: $($missingArchs -join ', ')). Its tags were not changed."
+                $failed.Add($key)
                 return
             }
 
-            $sources = @("$imagePrefix/${imageName}@$amd64Digest")
+            $sources = @($expectedArchs | ForEach-Object { "$imagePrefix/${imageName}@$($digests[$_])" })
 
-            if ($hasArm64 -and $arm64Digests) {
-                $arm64Digest = $arm64Digests.$key
-                if ($arm64Digest) {
-                    $sources += "$imagePrefix/${imageName}@$arm64Digest"
+            try {
+                $imageTags | ForEach-Object {
+                    $tag = $_
+                    Write-Build Cyan "  $tag → manifest ($($sources.Count) arch)"
+                    $tagArgs = @('buildx', 'imagetools', 'create', '--tag', "$imagePrefix/${imageName}:$tag") + $sources
+                    exec { & docker $tagArgs *>&1 }
                 }
-            }
-
-            $imageTags | ForEach-Object {
-                $tag = $_
-                Write-Build Cyan "  $tag → manifest ($($sources.Count) arch)"
-                $tagArgs = @('buildx', 'imagetools', 'create', '--tag', "$imagePrefix/${imageName}:$tag") + $sources
-                exec { & docker $tagArgs *>&1 }
+            } catch {
+                Write-Build Red "Publish failed: $key ($_)"
+                $failed.Add($key)
             }
         }
     }
+
+    Assert-NoFailedImages -Failed $failed -Action 'Publish'
 }
 
 # Helper: produces { snapshotTag, major, defaultDistro } for a given snapshot branch.

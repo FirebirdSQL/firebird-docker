@@ -80,6 +80,7 @@ jobs:
           Invoke-Pester src/tags.tests.ps1, src/functions.tests.ps1 -Output Detailed -CI
 
       - name: Build
+        id: build
         shell: pwsh
         run: |
           $params = @{}
@@ -89,6 +90,8 @@ jobs:
           Invoke-Build Build @params
 
       - name: Test
+        # Runs even if some images failed to build: tests the others. The job still fails at the end (D-025).
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
         shell: pwsh
         run: |
           $params = @{}
