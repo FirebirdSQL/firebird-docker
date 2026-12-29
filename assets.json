@@ -27,6 +27,44 @@
   },
   "versions": [
     {
+      "version": "5.0.5",
+      "releases": {
+        "amd64": {
+          "url": "https://github.com/FirebirdSQL/firebird/releases/download/v5.0.5/Firebird-5.0.5.2084-0-linux-x64.tar.gz",
+          "sha256": "ffc753d64d25544eb73bfde215b1cb94aaa3b54a017440508415a6ace07cf356"
+        },
+        "arm64": {
+          "url": "https://github.com/FirebirdSQL/firebird/releases/download/v5.0.5/Firebird-5.0.5.2084-0-linux-arm64.tar.gz",
+          "sha256": "a4327e74ab52f9d5fc59f9d3c8e0094b948540695ab0ebb0dd1fc02987eb5971"
+        }
+      },
+      "tags": {
+        "bookworm": [
+          "5.0.5-bookworm",
+          "5-bookworm",
+          "bookworm"
+        ],
+        "jammy": [
+          "5.0.5-jammy",
+          "5-jammy",
+          "jammy"
+        ],
+        "noble": [
+          "5.0.5-noble",
+          "5-noble",
+          "noble"
+        ],
+        "trixie": [
+          "5.0.5-trixie",
+          "5-trixie",
+          "trixie",
+          "5.0.5",
+          "5",
+          "latest"
+        ]
+      }
+    },
+    {
       "version": "5.0.4",
       "releases": {
         "amd64": {
@@ -39,28 +77,12 @@
         }
       },
       "tags": {
-        "bookworm": [
-          "5.0.4-bookworm",
-          "5-bookworm",
-          "bookworm"
-        ],
-        "jammy": [
-          "5.0.4-jammy",
-          "5-jammy",
-          "jammy"
-        ],
-        "noble": [
-          "5.0.4-noble",
-          "5-noble",
-          "noble"
-        ],
+        "bookworm": "5.0.4-bookworm",
+        "jammy": "5.0.4-jammy",
+        "noble": "5.0.4-noble",
         "trixie": [
           "5.0.4-trixie",
-          "5-trixie",
-          "trixie",
-          "5.0.4",
-          "5",
-          "latest"
+          "5.0.4"
         ]
       }
     },
@@ -153,6 +175,35 @@
       }
     },
     {
+      "version": "4.0.8",
+      "releases": {
+        "amd64": {
+          "url": "https://github.com/FirebirdSQL/firebird/releases/download/v4.0.8/Firebird-4.0.8.3400-0.amd64.tar.gz",
+          "sha256": "21f67ca712c2e47a79182abe86789ab78a134e95e8d372108f1d4391f3f1f5f8"
+        }
+      },
+      "tags": {
+        "bookworm": [
+          "4.0.8-bookworm",
+          "4-bookworm"
+        ],
+        "jammy": [
+          "4.0.8-jammy",
+          "4-jammy"
+        ],
+        "noble": [
+          "4.0.8-noble",
+          "4-noble"
+        ],
+        "trixie": [
+          "4.0.8-trixie",
+          "4-trixie",
+          "4.0.8",
+          "4"
+        ]
+      }
+    },
+    {
       "version": "4.0.7",
       "releases": {
         "amd64": {
@@ -161,23 +212,12 @@
         }
       },
       "tags": {
-        "bookworm": [
-          "4.0.7-bookworm",
-          "4-bookworm"
-        ],
-        "jammy": [
-          "4.0.7-jammy",
-          "4-jammy"
-        ],
-        "noble": [
-          "4.0.7-noble",
-          "4-noble"
-        ],
+        "bookworm": "4.0.7-bookworm",
+        "jammy": "4.0.7-jammy",
+        "noble": "4.0.7-noble",
         "trixie": [
           "4.0.7-trixie",
-          "4-trixie",
-          "4.0.7",
-          "4"
+          "4.0.7"
         ]
       }
     },
@@ -308,6 +348,35 @@
       }
     },
     {
+      "version": "3.0.15",
+      "releases": {
+        "amd64": {
+          "url": "https://github.com/FirebirdSQL/firebird/releases/download/v3.0.15/Firebird-3.0.15.33940-0.amd64.tar.gz",
+          "sha256": "fc919f6210731166afb8fa39f037f46de6d7a2d1fafed61466dc792f1b05efde"
+        }
+      },
+      "tags": {
+        "bookworm": [
+          "3.0.15-bookworm",
+          "3-bookworm"
+        ],
+        "jammy": [
+          "3.0.15-jammy",
+          "3-jammy"
+        ],
+        "noble": [
+          "3.0.15-noble",
+          "3-noble"
+        ],
+        "trixie": [
+          "3.0.15-trixie",
+          "3-trixie",
+          "3.0.15",
+          "3"
+        ]
+      }
+    },
+    {
       "version": "3.0.14",
       "releases": {
         "amd64": {
@@ -316,23 +385,12 @@
         }
       },
       "tags": {
-        "bookworm": [
-          "3.0.14-bookworm",
-          "3-bookworm"
-        ],
-        "jammy": [
-          "3.0.14-jammy",
-          "3-jammy"
-        ],
-        "noble": [
-          "3.0.14-noble",
-          "3-noble"
-        ],
+        "bookworm": "3.0.14-bookworm",
+        "jammy": "3.0.14-jammy",
+        "noble": "3.0.14-noble",
         "trixie": [
           "3.0.14-trixie",
-          "3-trixie",
-          "3.0.14",
-          "3"
+          "3.0.14"
         ]
       }
     },

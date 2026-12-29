@@ -19,10 +19,14 @@ Docker images for Firebird Database.
 
 |`firebirdsql/firebird`|Dockerfile|
 |:-|:-:|
-|`5.0.4-bookworm`, `5-bookworm`, `bookworm`|[Dockerfile](./generated/5.0.4/bookworm/Dockerfile)|
-|`5.0.4-jammy`, `5-jammy`, `jammy`|[Dockerfile](./generated/5.0.4/jammy/Dockerfile)|
-|`5.0.4-noble`, `5-noble`, `noble`|[Dockerfile](./generated/5.0.4/noble/Dockerfile)|
-|`5.0.4-trixie`, `5-trixie`, `trixie`, `5.0.4`, `5`, `latest`|[Dockerfile](./generated/5.0.4/trixie/Dockerfile)|
+|`5.0.5-bookworm`, `5-bookworm`, `bookworm`|[Dockerfile](./generated/5.0.5/bookworm/Dockerfile)|
+|`5.0.5-jammy`, `5-jammy`, `jammy`|[Dockerfile](./generated/5.0.5/jammy/Dockerfile)|
+|`5.0.5-noble`, `5-noble`, `noble`|[Dockerfile](./generated/5.0.5/noble/Dockerfile)|
+|`5.0.5-trixie`, `5-trixie`, `trixie`, `5.0.5`, `5`, `latest`|[Dockerfile](./generated/5.0.5/trixie/Dockerfile)|
+|`5.0.4-bookworm`|[Dockerfile](./generated/5.0.4/bookworm/Dockerfile)|
+|`5.0.4-jammy`|[Dockerfile](./generated/5.0.4/jammy/Dockerfile)|
+|`5.0.4-noble`|[Dockerfile](./generated/5.0.4/noble/Dockerfile)|
+|`5.0.4-trixie`, `5.0.4`|[Dockerfile](./generated/5.0.4/trixie/Dockerfile)|
 |`5.0.3-bookworm`|[Dockerfile](./generated/5.0.3/bookworm/Dockerfile)|
 |`5.0.3-jammy`|[Dockerfile](./generated/5.0.3/jammy/Dockerfile)|
 |`5.0.3-noble`|[Dockerfile](./generated/5.0.3/noble/Dockerfile)|
@@ -39,10 +43,14 @@ Docker images for Firebird Database.
 |`5.0.0-jammy`|[Dockerfile](./generated/5.0.0/jammy/Dockerfile)|
 |`5.0.0-noble`|[Dockerfile](./generated/5.0.0/noble/Dockerfile)|
 |`5.0.0-trixie`, `5.0.0`|[Dockerfile](./generated/5.0.0/trixie/Dockerfile)|
-|`4.0.7-bookworm`, `4-bookworm`|[Dockerfile](./generated/4.0.7/bookworm/Dockerfile)|
-|`4.0.7-jammy`, `4-jammy`|[Dockerfile](./generated/4.0.7/jammy/Dockerfile)|
-|`4.0.7-noble`, `4-noble`|[Dockerfile](./generated/4.0.7/noble/Dockerfile)|
-|`4.0.7-trixie`, `4-trixie`, `4.0.7`, `4`|[Dockerfile](./generated/4.0.7/trixie/Dockerfile)|
+|`4.0.8-bookworm`, `4-bookworm`|[Dockerfile](./generated/4.0.8/bookworm/Dockerfile)|
+|`4.0.8-jammy`, `4-jammy`|[Dockerfile](./generated/4.0.8/jammy/Dockerfile)|
+|`4.0.8-noble`, `4-noble`|[Dockerfile](./generated/4.0.8/noble/Dockerfile)|
+|`4.0.8-trixie`, `4-trixie`, `4.0.8`, `4`|[Dockerfile](./generated/4.0.8/trixie/Dockerfile)|
+|`4.0.7-bookworm`|[Dockerfile](./generated/4.0.7/bookworm/Dockerfile)|
+|`4.0.7-jammy`|[Dockerfile](./generated/4.0.7/jammy/Dockerfile)|
+|`4.0.7-noble`|[Dockerfile](./generated/4.0.7/noble/Dockerfile)|
+|`4.0.7-trixie`, `4.0.7`|[Dockerfile](./generated/4.0.7/trixie/Dockerfile)|
 |`4.0.6-bookworm`|[Dockerfile](./generated/4.0.6/bookworm/Dockerfile)|
 |`4.0.6-jammy`|[Dockerfile](./generated/4.0.6/jammy/Dockerfile)|
 |`4.0.6-noble`|[Dockerfile](./generated/4.0.6/noble/Dockerfile)|
@@ -71,10 +79,14 @@ Docker images for Firebird Database.
 |`4.0.0-jammy`|[Dockerfile](./generated/4.0.0/jammy/Dockerfile)|
 |`4.0.0-noble`|[Dockerfile](./generated/4.0.0/noble/Dockerfile)|
 |`4.0.0-trixie`, `4.0.0`|[Dockerfile](./generated/4.0.0/trixie/Dockerfile)|
-|`3.0.14-bookworm`, `3-bookworm`|[Dockerfile](./generated/3.0.14/bookworm/Dockerfile)|
-|`3.0.14-jammy`, `3-jammy`|[Dockerfile](./generated/3.0.14/jammy/Dockerfile)|
-|`3.0.14-noble`, `3-noble`|[Dockerfile](./generated/3.0.14/noble/Dockerfile)|
-|`3.0.14-trixie`, `3-trixie`, `3.0.14`, `3`|[Dockerfile](./generated/3.0.14/trixie/Dockerfile)|
+|`3.0.15-bookworm`, `3-bookworm`|[Dockerfile](./generated/3.0.15/bookworm/Dockerfile)|
+|`3.0.15-jammy`, `3-jammy`|[Dockerfile](./generated/3.0.15/jammy/Dockerfile)|
+|`3.0.15-noble`, `3-noble`|[Dockerfile](./generated/3.0.15/noble/Dockerfile)|
+|`3.0.15-trixie`, `3-trixie`, `3.0.15`, `3`|[Dockerfile](./generated/3.0.15/trixie/Dockerfile)|
+|`3.0.14-bookworm`|[Dockerfile](./generated/3.0.14/bookworm/Dockerfile)|
+|`3.0.14-jammy`|[Dockerfile](./generated/3.0.14/jammy/Dockerfile)|
+|`3.0.14-noble`|[Dockerfile](./generated/3.0.14/noble/Dockerfile)|
+|`3.0.14-trixie`, `3.0.14`|[Dockerfile](./generated/3.0.14/trixie/Dockerfile)|
 |`3.0.13-bookworm`|[Dockerfile](./generated/3.0.13/bookworm/Dockerfile)|
 |`3.0.13-jammy`|[Dockerfile](./generated/3.0.13/jammy/Dockerfile)|
 |`3.0.13-noble`|[Dockerfile](./generated/3.0.13/noble/Dockerfile)|
