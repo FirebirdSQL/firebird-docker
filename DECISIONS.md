@@ -141,3 +141,9 @@ Also adds `tzdata` to Noble's distro `extraPackages` (matching Jammy). FB3 relie
 **Decision:** For FB3 on Noble, download the pinned jammy `libncurses5`/`libtinfo5` `.deb` files from `https://launchpad.net/ubuntu/+archive/primary/+files/` instead of `archive.ubuntu.com`, and verify their SHA-256 before installing. Amends D-017; Trixie is unchanged.
 
 **Rationale:** `archive.ubuntu.com` only keeps the current version of a package. Each jammy `ncurses` security update removed the pinned `.deb` files, which then returned 404 and failed every FB3 Noble build. Because the build stops at the first failed image, this blocked the whole publish, including the weekly refresh of all other images (three consecutive runs in December 2026). Launchpad keeps superseded versions, so a pinned URL keeps working. The trade-off is that a new `ncurses` security update no longer announces itself by breaking the build: the pin must be bumped deliberately. The checksums match the `Packages` index of `jammy-security`.
+
+## D-024: `Test` runs on the default distro
+
+**Decision:** For each Firebird version, the `Test` task runs the test suite on the image of the default distro (`defaultDistro` in `assets.json`, currently `trixie`). The other distros are built but not tested. `-DistributionFilter` still selects a specific distro.
+
+**Rationale:** `Test` used to pick the first distro in alphabetical order, which happened to be `bookworm`. CI therefore did not test the images behind `latest` and the bare version tags. Following `defaultDistro` tests what most users pull, and keeps doing so when the default changes. Testing a second distro was rejected because of the extra CI time.

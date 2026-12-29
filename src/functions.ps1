@@ -22,6 +22,15 @@ function Get-ValidDistros([int]$Major) {
     return $allDistros
 }
 
+# Returns the distro whose image is tested for a version: the default distro or, if it is not available
+# (e.g. excluded by -DistributionFilter), the first one. See DECISIONS.md D-024.
+function Select-TestDistro([string[]]$Distros, [string]$DefaultDistro) {
+    if ($DefaultDistro -in $Distros) {
+        return $DefaultDistro
+    }
+    return $Distros | Select-Object -First 1
+}
+
 # Deterministic tag generation. See DECISIONS.md for rationale.
 function Get-ImageTags {
     param(

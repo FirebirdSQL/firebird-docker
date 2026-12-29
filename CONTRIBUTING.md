@@ -58,6 +58,8 @@ Invoke-Build Build -VersionFilter "5.0.3" -DistributionFilter "bookworm" -Regist
 Invoke-Build Test
 ```
 
+For each Firebird version, `Test` runs the suite on a single image: the default distro (`defaultDistro` in `assets.json`), or the one given in `-DistributionFilter`.
+
 ### Filtering tests
 
 ```bash
@@ -157,6 +159,7 @@ git commit -m "Add Firebird X.Y.Z"
 - `src/functions.ps1` — Shared functions (tag generation, template expansion, distro config).
 - `src/image.tests.ps1` — Integration test suite (Docker required).
 - `src/tags.tests.ps1` — Tag unit tests (Pester, no Docker required).
+- `src/functions.tests.ps1` — Unit tests for the other shared functions (Pester, no Docker required).
 - `src/README.md.template` — README template (`{{SupportedTags}}` is replaced at generation time).
 - `generated/` — Output of the `Prepare` task. Auto-generated — do not edit manually.
 
