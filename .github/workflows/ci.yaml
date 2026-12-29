@@ -70,6 +70,15 @@ jobs:
           Install-Module InvokeBuild -Force
           Install-Module PSFirebird -MinimumVersion '1.0.0' -Force
 
+      - name: Run unit tests
+        # Pure logic (Docker tags, image selection), no Docker required. Runs first: a failure here must stop the job.
+        # The logic is arch-independent — run once on amd64 to avoid duplication.
+        if: matrix.arch == 'amd64'
+        shell: pwsh
+        run: |
+          Install-Module Pester -Force -SkipPublisherCheck
+          Invoke-Pester src/tags.tests.ps1, src/functions.tests.ps1 -Output Detailed -CI
+
       - name: Build
         shell: pwsh
         run: |
@@ -87,12 +96,3 @@ jobs:
           if ('${{ inputs.distro-filter }}') { $params['DistributionFilter'] = '${{ inputs.distro-filter }}' }
           if ('${{ needs.determine-scope.outputs.latest-per-major }}' -eq 'true') { $params['LatestPerMajor'] = $true }
           Invoke-Build Test @params
-
-      - name: Run tag unit tests
-        # Verifies Get-ImageTags produces correct Docker tags (pure logic, no Docker required).
-        # Tag logic is arch-independent — run once on amd64 to avoid duplication.
-        if: matrix.arch == 'amd64'
-        shell: pwsh
-        run: |
-          Install-Module Pester -Force -SkipPublisherCheck
-          Invoke-Pester src/tags.tests.ps1 -Output Detailed -CI

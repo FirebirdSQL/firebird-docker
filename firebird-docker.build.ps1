@@ -352,9 +352,7 @@ task Test FilteredAssets, {
     $assets | ForEach-Object {
         $asset = $_
         $hasArm64 = ($null -ne $asset.releases.arm64)
-        $tag = $asset.tags | Get-Member -MemberType NoteProperty | Select-Object -First 1 | ForEach-Object {
-            $asset.tags.($_.Name) | Select-Object -First 1
-        }
+        $distros = @($asset.tags | Get-Member -MemberType NoteProperty | ForEach-Object { $_.Name })
 
         # Skip versions not supported on the current host architecture
         if ($hostArch -eq 'arm64' -and -not $hasArm64) {
@@ -362,7 +360,11 @@ task Test FilteredAssets, {
             return
         }
 
-        Write-Build Magenta "----- [$($asset.version)] -----"
+        # Only one image per version is tested, to keep CI time reasonable.
+        $distribution = Select-TestDistro -Distros $distros -DefaultDistro $script:assetsData.config.defaultDistro
+        $tag = $asset.tags.$distribution | Select-Object -First 1
+
+        Write-Build Magenta "----- [$($asset.version) / $distribution] -----"
 
         # Test host architecture
         $env:FULL_IMAGE_NAME = "$imagePrefix/${imageName}-${hostArch}:${tag}"
