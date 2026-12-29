@@ -3,3 +3,7 @@
 
 # Logs
 *.log
+
+# Build state (see D-025)
+/generated/digests-*.json
+/generated/results-*.json

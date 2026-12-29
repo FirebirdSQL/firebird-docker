@@ -7,6 +7,9 @@ name: publish
 # Multi-arch: builds amd64 and arm64 natively on separate runners,
 # pushes images by digest (no staging tags), then assembles multi-arch
 # manifests via `docker buildx imagetools create`.
+#
+# A failed image does not block the others: images that were built and tested on all their
+# architectures are published, and the run still ends as failed. See DECISIONS.md D-025.
 
 on:
   push:
@@ -58,27 +61,37 @@ jobs:
           Invoke-Pester src/tags.tests.ps1, src/functions.tests.ps1 -Output Detailed -CI
 
       - name: Build
+        id: build
         shell: pwsh
         run: |
           Invoke-Build Build
 
       - name: Test
+        id: test
+        # Runs even if some images failed to build: tests the others. The job still fails at the end (D-025).
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
         shell: pwsh
         run: |
           Invoke-Build Test
 
       - name: Login to Docker Hub
+        id: login
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
         uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Push image digests
+        # Pushes only the images approved by the previous steps.
+        id: push
+        if: ${{ !cancelled() && steps.login.outcome == 'success' }}
         shell: pwsh
         run: |
           Invoke-Build Push-Digests
 
       - name: Upload digests
+        if: ${{ !cancelled() && (steps.push.outcome == 'success' || steps.push.outcome == 'failure') }}
         uses: actions/upload-artifact@v7
         with:
           name: digests-${{ matrix.arch }}
@@ -87,7 +100,8 @@ jobs:
           retention-days: 1
 
   create-manifests:
-    if: ${{ github.repository == 'FirebirdSQL/firebird-docker' }}
+    # Runs even if some images failed: publishes the ones available for all their architectures.
+    if: ${{ !cancelled() && github.repository == 'FirebirdSQL/firebird-docker' }}
     needs: build-and-test
     runs-on: ubuntu-latest
     steps:

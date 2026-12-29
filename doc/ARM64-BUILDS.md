@@ -21,7 +21,7 @@ For Firebird 3.x and 4.x, which have no upstream ARM64 binary, `Build` checks `a
 
 ### 2. Push-Digests — push by digest, no tags created (runs on each arch runner)
 
-After the build and tests, `Push-Digests` pushes each image to the registry **by digest** — no tag is created. This uses `docker buildx build --push` with `push-by-digest=true`:
+After the build and tests, `Push-Digests` pushes each image that was built and whose version passed the tests to the registry **by digest** — no tag is created. This uses `docker buildx build --push` with `push-by-digest=true`:
 
 ```powershell
 docker buildx build --push `
@@ -36,7 +36,7 @@ No staging tags, no staging repos — only raw image layers addressed by digest 
 
 ### 3. Publish-Manifests — create OCI multi-arch manifests (runs once, on ubuntu-latest)
 
-The `create-manifests` job in `publish.yaml` runs after all `build-and-test` matrix jobs succeed (`needs: build-and-test`). It downloads the digest artifacts from both runners, then calls `Publish-Manifests`:
+The `create-manifests` job in `publish.yaml` runs after all `build-and-test` matrix jobs finish (`needs: build-and-test`), even if some images failed. It downloads the digest artifacts from both runners, then calls `Publish-Manifests`:
 
 ```powershell
 docker buildx imagetools create --tag "$imagePrefix/firebird:$tag" `
@@ -47,6 +47,8 @@ docker buildx imagetools create --tag "$imagePrefix/firebird:$tag" `
 This assembles the per-arch digests into a single OCI manifest list (multi-arch image). After this, `docker pull firebirdsql/firebird:5.0.3-bookworm` on any machine automatically pulls the correct architecture.
 
 For **amd64-only** versions (Firebird 3.x, 4.x), `Publish-Manifests` creates a single-arch manifest from the amd64 digest only.
+
+An image without a digest for every architecture listed in `assets.json` is skipped, and its tags keep the last published image. See D-025 in `DECISIONS.md`.
 
 ---
 
