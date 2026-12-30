@@ -142,39 +142,184 @@ set_config() {
     fi
 }
 
-# Changes SYSDBA password if FIREBIRD_ROOT_PASSWORD variable is set.
-set_sysdba() {
-    read_from_file_or_env 'FIREBIRD_ROOT_PASSWORD'
-    if [ -n "$FIREBIRD_ROOT_PASSWORD" ]; then
-        echo 'Changing SYSDBA password.'
+# usage: generate_password
+# Prints a random 20-character alphanumeric password.
+generate_password() {
+    local password
+    password=$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9')
+    printf '%s' "${password:0:20}"
+}
 
-        local escaped_password
-        escaped_password=$(escape_sql_string "$FIREBIRD_ROOT_PASSWORD")
+# usage: change_sysdba_password PASSWORD
+# Sets SYSDBA password in the security database (also for Legacy_UserManager if FIREBIRD_USE_LEGACY_AUTH is 'true').
+change_sysdba_password() {
+    local escaped_password
+    escaped_password=$(escape_sql_string "$1")
 
-        # [Tabs ahead]
-        /opt/firebird/bin/isql -b -user SYSDBA security.db <<-EOL
+    # [Tabs ahead]
+    /opt/firebird/bin/isql -b -user SYSDBA security.db <<-EOL
 			CREATE OR ALTER USER SYSDBA
 			    PASSWORD '${escaped_password}'
 			    USING PLUGIN Srp;
 			EXIT;
 		EOL
 
-        if [ "$FIREBIRD_USE_LEGACY_AUTH" == 'true' ]; then
-            # [Tabs ahead]
-            /opt/firebird/bin/isql -b -user SYSDBA security.db <<-EOL
+    if [ "$FIREBIRD_USE_LEGACY_AUTH" == 'true' ]; then
+        # [Tabs ahead]
+        /opt/firebird/bin/isql -b -user SYSDBA security.db <<-EOL
 				CREATE OR ALTER USER SYSDBA
 				    PASSWORD '${escaped_password}'
 				    USING PLUGIN Legacy_UserManager;
 				EXIT;
 			EOL
-        fi
-
-        rm -rf /opt/firebird/SYSDBA.password
     fi
 }
 
+# usage: count_sysdba_credentials TABLE
+#    ie: count_sysdba_credentials 'PLG$SRP'
+# Prints how many SYSDBA records exist in TABLE of the security database: 'PLG$SRP' (Srp) or 'PLG$USERS' (Legacy_Auth).
+#   A missing table counts as zero. Any other failure stops the container: an unknown state must never be handled as
+#   "SYSDBA already has a password".
+count_sysdba_credentials() {
+    local output
+    # [Tabs ahead]
+    output=$(/opt/firebird/bin/isql -b -q -user SYSDBA security.db <<-EOL
+			SET HEADING OFF;
+			SET TERM ^;
+			EXECUTE BLOCK RETURNS (N INTEGER) AS
+			BEGIN
+			    N = 0;
+			    IF (EXISTS(SELECT 1 FROM RDB\$RELATIONS WHERE RDB\$RELATION_NAME = '$1')) THEN
+			        EXECUTE STATEMENT 'SELECT COUNT(*) FROM $1 WHERE PLG\$USER_NAME = ''SYSDBA''' INTO N;
+			    SUSPEND;
+			END^
+		EOL
+    ) || output=''
+
+    if [[ ! "$output" =~ ^[[:space:]]*([0-9]+)[[:space:]]*$ ]]; then
+        echo 'ERROR: Cannot read SYSDBA credentials from the security database.' >&2
+        exit 1
+    fi
+    printf '%s' "${BASH_REMATCH[1]}"
+}
+
+# Removes the Legacy_Auth password of SYSDBA from the security database, if there is one.
+remove_sysdba_legacy_password() {
+    local legacy_credentials
+    legacy_credentials=$(count_sysdba_credentials 'PLG$USERS')
+    if [ "$legacy_credentials" -gt 0 ]; then
+        echo "Removing SYSDBA password for Legacy_Auth: FIREBIRD_USE_LEGACY_AUTH is not 'true'."
+        # [Tabs ahead]
+        /opt/firebird/bin/isql -b -q -user SYSDBA security.db <<-EOL
+				DELETE FROM PLG\$USERS WHERE PLG\$USER_NAME = 'SYSDBA';
+				COMMIT;
+			EOL
+    fi
+}
+
+# usage: write_sysdba_password_file PASSWORD
+# Stores PASSWORD in /opt/firebird/SYSDBA.password, using the same format of Firebird installer.
+write_sysdba_password_file() {
+    # The file is read-only (0440): removes and recreates it.
+    rm -f /opt/firebird/SYSDBA.password
+    # [Tabs ahead]
+    (umask 0337; cat > /opt/firebird/SYSDBA.password <<-EOL
+			#
+			# Firebird generated password for user SYSDBA is:
+			#
+			ISC_USER=sysdba
+			ISC_PASSWORD=$1
+			#
+			# Also set legacy variable though it can't be exported directly
+			#
+			ISC_PASSWD=$1
+			#
+			# generated on ${HOSTNAME} at time $(date)
+			#
+			# Your password can be changed to a more suitable one using
+			# SQL operator ALTER USER.
+			#
+		EOL
+    )
+}
+
+# Requires FIREBIRD_RANDOM_ROOT_PASSWORD to be 'true' (default) or 'false'.
+#   Runs before any other initialization step, so an invalid configuration fails without changing anything.
+requires_valid_random_root_password() {
+    read_from_file_or_env 'FIREBIRD_RANDOM_ROOT_PASSWORD' 'true'
+    case "$FIREBIRD_RANDOM_ROOT_PASSWORD" in
+        true|false) ;;
+        *)
+            # [Tabs ahead]
+            cat >&2 <<-EOL
+				-----
+				ERROR: Invalid value for FIREBIRD_RANDOM_ROOT_PASSWORD: '$FIREBIRD_RANDOM_ROOT_PASSWORD'.
+				
+				       Use 'true' (default) or 'false'.
+				-----
+			EOL
+            exit 1
+            ;;
+    esac
+}
+
+# Sets SYSDBA password. The image has no SYSDBA password: see DECISIONS.md D-021.
+#   If FIREBIRD_ROOT_PASSWORD variable is set, uses it and removes /opt/firebird/SYSDBA.password.
+#   Otherwise, if SYSDBA has no password yet, generates a random one and stores it in /opt/firebird/SYSDBA.password
+#     (unless FIREBIRD_RANDOM_ROOT_PASSWORD is 'false').
+#   An existing password (set by a previous start, or stored in a persisted security database) is left untouched.
+set_sysdba() {
+    read_from_file_or_env 'FIREBIRD_ROOT_PASSWORD'
+    if [ -n "$FIREBIRD_ROOT_PASSWORD" ]; then
+        echo 'Changing SYSDBA password.'
+        change_sysdba_password "$FIREBIRD_ROOT_PASSWORD"
+
+        # Security databases persisted from older images still have the default Legacy_Auth password of SYSDBA.
+        if [ "$FIREBIRD_USE_LEGACY_AUTH" != 'true' ]; then
+            remove_sysdba_legacy_password
+        fi
+
+        rm -rf /opt/firebird/SYSDBA.password
+        return
+    fi
+
+    # Separate assignments: a failure inside $(...) must stop the container.
+    local srp_credentials legacy_credentials
+    srp_credentials=$(count_sysdba_credentials 'PLG$SRP')
+    legacy_credentials=$(count_sysdba_credentials 'PLG$USERS')
+    if [ "$((srp_credentials + legacy_credentials))" -gt 0 ]; then
+        echo 'Keeping the existing SYSDBA password.'
+        return
+    fi
+
+    if [ "$FIREBIRD_RANDOM_ROOT_PASSWORD" == 'false' ]; then
+        echo 'SYSDBA has no password: it can only connect from inside the container.'
+        return
+    fi
+
+    echo 'Generating random SYSDBA password.'
+    local password
+    password=$(generate_password)
+    if [ "${#password}" -ne 20 ]; then
+        echo 'ERROR: Cannot generate a random SYSDBA password.' >&2
+        exit 1
+    fi
+
+    # Writes the file first: if the container is killed between these two steps, SYSDBA still has no password and the
+    #   next start generates another one.
+    write_sysdba_password_file "$password"
+    change_sysdba_password "$password"
+
+    # The password is not printed: container logs are often readable by more people than the container itself.
+    echo 'SYSDBA password stored in /opt/firebird/SYSDBA.password.'
+}
+
 # Requires FIREBIRD_PASSWORD if FIREBIRD_USER is set.
+#   Runs before any other initialization step, so an invalid configuration fails without changing anything.
 requires_user_password() {
+    read_from_file_or_env 'FIREBIRD_USER'
+    read_from_file_or_env 'FIREBIRD_PASSWORD'
+
     if [ -n "$FIREBIRD_USER" ] && [ -z "$FIREBIRD_PASSWORD" ]; then
         # [Tabs ahead]
         cat >&2 <<-EOL
@@ -190,11 +335,7 @@ requires_user_password() {
 
 # Create Firebird user.
 create_user() {
-    read_from_file_or_env 'FIREBIRD_USER'
-    read_from_file_or_env 'FIREBIRD_PASSWORD'
-
     if [ -n "$FIREBIRD_USER" ]; then
-        requires_user_password
         echo "Creating user '$FIREBIRD_USER'..."
 
         local quoted_user
@@ -345,6 +486,8 @@ run_daemon_and_wait() {
 # main()
 #
 if [ "$1" = 'firebird' ]; then
+    requires_user_password
+    requires_valid_random_root_password
     set_config
     set_sysdba
 

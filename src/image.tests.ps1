@@ -320,6 +320,270 @@ task SYSDBA_password_file_allows_remote_login {
     }
 }
 
+# Counts SYSDBA records (Srp and Legacy_Auth) in a security database. Prints two numbers, e.g. "1 0".
+#   $Parameters: additional 'docker run' parameters (e.g. to bind-mount a security database).
+function Get-SysdbaCredentialCount([string[]]$Parameters) {
+    $sql = 'SET HEADING OFF; SELECT (SELECT COUNT(*) FROM PLG$SRP WHERE PLG$USER_NAME = ''SYSDBA''), (SELECT COUNT(*) FROM PLG$USERS WHERE PLG$USER_NAME = ''SYSDBA'') FROM RDB$DATABASE;'
+    $output = $sql | docker run --rm -i $Parameters $env:FULL_IMAGE_NAME isql -b -q -user SYSDBA security.db
+    assert ($LastExitCode -eq 0) "Expected to read the security database."
+    return (($output -join ' ') -replace '\s+', ' ').Trim()
+}
+
+# Name of the security database file of the image (e.g. security5.fdb).
+function Get-SecurityDatabaseName {
+    return "security$(docker run --rm $env:FULL_IMAGE_NAME printenv FIREBIRD_MAJOR).fdb"
+}
+
+# Copies the security database of a container to a folder in the host.
+function Export-SecurityDatabase([string]$ContainerName, [string]$Destination) {
+    docker cp "$($ContainerName):/opt/firebird/$(Get-SecurityDatabaseName)" "$Destination" > $null
+    assert ($LastExitCode -eq 0) "Expected to copy the security database from the container."
+}
+
+# Copies the security database shipped in the image to a folder in the host.
+function Export-ImageSecurityDatabase([string]$Destination) {
+    $cId = docker create $env:FULL_IMAGE_NAME
+    try {
+        Export-SecurityDatabase -ContainerName $cId -Destination $Destination
+    }
+    finally {
+        docker rm --force $cId > $null
+    }
+}
+
+# Asserts the result of a SYSDBA login over the network.
+function Assert-SysdbaLogin([string]$ContainerName, [string]$Password, [switch]$Fails, [string]$ErrorMessage) {
+    'SELECT 1 FROM rdb$database;' |
+        docker exec -i $ContainerName isql -b -q -u SYSDBA -p $Password inet:///var/lib/firebird/data/test.fdb 2>&1 |
+            ExitCodeIs -ExpectedValue ($Fails ? 1 : 0) -ErrorMessage $ErrorMessage
+}
+
+# Settings that enable Legacy_Auth without FIREBIRD_USE_LEGACY_AUTH.
+$legacyAuthByHand = '-e', 'FIREBIRD_CONF_AuthServer=Legacy_Auth, Srp', '-e', 'FIREBIRD_CONF_WireCrypt=Enabled'
+
+task Image_has_no_sysdba_credentials {
+    # Any credential shipped in the image would be the same for every container.
+    #   https://github.com/FirebirdSQL/firebird-docker/issues/48
+    $count = Get-SysdbaCredentialCount
+    assert ($count -eq '0 0') "Expected no SYSDBA credentials in the image (Srp, Legacy_Auth), got '$count'."
+
+    docker run --rm $env:FULL_IMAGE_NAME test -e /opt/firebird/SYSDBA.password |
+        ExitCodeIs -ExpectedValue 1 -ErrorMessage "Expected no SYSDBA.password file in the image."
+}
+
+task SYSDBA_password_is_generated_on_container_first_start {
+    Use-Container -Parameters '-e', 'FIREBIRD_DATABASE=test.fdb' {
+        param($cId)
+
+        $sysdbaPassword = docker exec $cId awk -F= '/^ISC_PASSWORD/{print $2}' /opt/firebird/SYSDBA.password
+        assert ($sysdbaPassword -cmatch '^[A-Za-z0-9]{20}$') "Expected a 20-character alphanumeric SYSDBA password, got '$sysdbaPassword'."
+
+        $fileMode = docker exec $cId stat -c '%a' /opt/firebird/SYSDBA.password
+        assert ($fileMode -eq '440') "Expected SYSDBA.password file mode to be 440, got '$fileMode'."
+
+        Assert-SysdbaLogin $cId $sysdbaPassword -ErrorMessage "Expected successful login with generated SYSDBA password."
+        Assert-SysdbaLogin $cId 'masterkey' -Fails -ErrorMessage "Expected failed login with the default Firebird password."
+
+        $logs = docker logs $cId
+        $logs | Contains -Pattern 'SYSDBA password stored in /opt/firebird/SYSDBA.password' -ErrorMessage "Expected log message indicating where the generated SYSDBA password is stored."
+        $logs | ContainsExactly -Pattern $sysdbaPassword -ExpectedCount 0 -ErrorMessage "Expected generated SYSDBA password to not be printed in the log."
+
+        # Another container of the same image gets another password.
+        Use-Container -ScriptBlock {
+            param($otherId)
+            $otherPassword = docker exec $otherId awk -F= '/^ISC_PASSWORD/{print $2}' /opt/firebird/SYSDBA.password
+            assert ($otherPassword -cmatch '^[A-Za-z0-9]{20}$') "Expected a 20-character alphanumeric SYSDBA password, got '$otherPassword'."
+            assert ($otherPassword -cne $sysdbaPassword) "Expected each container to have its own SYSDBA password."
+        }
+
+        # Restarting the container keeps the password.
+        docker restart --time 5 $cId > $null
+        Wait-Port -ContainerName $cId -Port 3050
+
+        $passwordAfterRestart = docker exec $cId awk -F= '/^ISC_PASSWORD/{print $2}' /opt/firebird/SYSDBA.password
+        assert ($passwordAfterRestart -ceq $sysdbaPassword) "Expected SYSDBA password to be kept after container restart."
+        Assert-SysdbaLogin $cId $sysdbaPassword -ErrorMessage "Expected successful login with generated SYSDBA password after container restart."
+
+        docker logs $cId |
+            ContainsExactly -Pattern 'Generating random SYSDBA password' -ExpectedCount 1 -ErrorMessage "Expected SYSDBA password to be generated only once."
+    }
+}
+
+task SYSDBA_password_is_generated_for_changed_security_database_without_sysdba {
+    # E.g. a derived image that creates users at build time: the security database is not the one shipped in the image,
+    #   but SYSDBA still has no password.
+    $securityDbFolder = New-TemporaryDirectory
+    try {
+        Export-ImageSecurityDatabase -Destination $securityDbFolder
+        $securityDb = Get-SecurityDatabaseName
+        $volumeParameters = '-v', "$(Join-Path $securityDbFolder $securityDb):/opt/firebird/$securityDb"
+
+        "CREATE USER app_user PASSWORD 'passw0rd'; COMMIT;" |
+            docker run --rm -i $volumeParameters $env:FULL_IMAGE_NAME isql -b -q -user SYSDBA security.db |
+                ExitCodeIs -ExpectedValue 0 -ErrorMessage "Expected to create an user in the security database."
+
+        Use-Container -Parameters ($volumeParameters + '-e', 'FIREBIRD_DATABASE=test.fdb') {
+            param($cId)
+
+            $sysdbaPassword = docker exec $cId awk -F= '/^ISC_PASSWORD/{print $2}' /opt/firebird/SYSDBA.password
+            Assert-SysdbaLogin $cId $sysdbaPassword -ErrorMessage "Expected successful login with generated SYSDBA password."
+
+            'SELECT 1 FROM rdb$database;' |
+                docker exec -i $cId isql -b -q -u app_user -p passw0rd inet:///var/lib/firebird/data/test.fdb |
+                    ExitCodeIs -ExpectedValue 0 -ErrorMessage "Expected existing user to be kept."
+        }
+    }
+    finally {
+        Remove-Item $securityDbFolder -Force -Recurse
+    }
+}
+
+task FIREBIRD_RANDOM_ROOT_PASSWORD_false_leaves_sysdba_without_password {
+    Use-Container -Parameters '-e', 'FIREBIRD_DATABASE=test.fdb', '-e', 'FIREBIRD_RANDOM_ROOT_PASSWORD=false', '-e', 'FIREBIRD_USER=alice', '-e', 'FIREBIRD_PASSWORD=bird' {
+        param($cId)
+
+        docker exec $cId test -e /opt/firebird/SYSDBA.password |
+            ExitCodeIs -ExpectedValue 1 -ErrorMessage "Expected no SYSDBA.password file."
+
+        docker logs $cId |
+            Contains -Pattern 'SYSDBA has no password' -ErrorMessage "Expected log message indicating that SYSDBA has no password."
+
+        Assert-SysdbaLogin $cId 'masterkey' -Fails -ErrorMessage "Expected SYSDBA to be rejected over the network."
+
+        'SELECT 1 FROM rdb$database;' |
+            docker exec -i $cId isql -b -q -u alice -p bird inet:///var/lib/firebird/data/test.fdb |
+                ExitCodeIs -ExpectedValue 0 -ErrorMessage "Expected successful login with FIREBIRD_USER."
+
+        'SELECT 1 FROM rdb$database;' |
+            docker exec -i $cId isql -b -q -u SYSDBA /var/lib/firebird/data/test.fdb |
+                ExitCodeIs -ExpectedValue 0 -ErrorMessage "Expected successful local connection as SYSDBA, without a password."
+    }
+}
+
+task FIREBIRD_RANDOM_ROOT_PASSWORD_false_is_ignored_with_root_password {
+    Use-Container -Parameters '-e', 'FIREBIRD_DATABASE=test.fdb', '-e', 'FIREBIRD_RANDOM_ROOT_PASSWORD=false', '-e', 'FIREBIRD_ROOT_PASSWORD=passw0rd' {
+        param($cId)
+        Assert-SysdbaLogin $cId 'passw0rd' -ErrorMessage "Expected successful login with FIREBIRD_ROOT_PASSWORD."
+    }
+}
+
+task FIREBIRD_RANDOM_ROOT_PASSWORD_fails_with_invalid_value {
+    $output = Invoke-Container -DockerParameters '-e', 'FIREBIRD_RANDOM_ROOT_PASSWORD=no' 2>&1
+    assert ($LastExitCode -eq 1) "Expected container to fail with an invalid FIREBIRD_RANDOM_ROOT_PASSWORD."
+    $output | Contains -Pattern 'Invalid value for FIREBIRD_RANDOM_ROOT_PASSWORD' -ErrorMessage "Expected error message about the invalid value."
+}
+
+task FIREBIRD_USE_LEGACY_AUTH_generated_sysdba_password_works_with_legacy_auth {
+    # Only Legacy_Auth is accepted by the server: the generated password must also be set for Legacy_UserManager.
+    Use-Container -Parameters '-e', 'FIREBIRD_DATABASE=test.fdb', '-e', 'FIREBIRD_USE_LEGACY_AUTH=true', '-e', 'FIREBIRD_CONF_AuthServer=Legacy_Auth' {
+        param($cId)
+
+        $sysdbaPassword = docker exec $cId awk -F= '/^ISC_PASSWORD/{print $2}' /opt/firebird/SYSDBA.password
+        Assert-SysdbaLogin $cId $sysdbaPassword -ErrorMessage "Expected successful Legacy_Auth login with generated SYSDBA password."
+        Assert-SysdbaLogin $cId 'masterkey' -Fails -ErrorMessage "Expected failed Legacy_Auth login with the default Firebird password."
+    }
+}
+
+task Legacy_auth_enabled_by_hand_rejects_default_sysdba_password {
+    # Firebird ships a Legacy_Auth password for SYSDBA ('masterkey'), usable as soon as Legacy_Auth is enabled.
+    #   https://github.com/FirebirdSQL/firebird/issues/9295
+    Use-Container -Parameters ($legacyAuthByHand + '-e', 'FIREBIRD_DATABASE=test.fdb', '-e', 'FIREBIRD_ROOT_PASSWORD=passw0rd') {
+        param($cId)
+        Assert-SysdbaLogin $cId 'passw0rd' -ErrorMessage "Expected successful login with FIREBIRD_ROOT_PASSWORD."
+        Assert-SysdbaLogin $cId 'masterkey' -Fails -ErrorMessage "Expected failed login with the default Firebird password."
+    }
+}
+
+task FIREBIRD_ROOT_PASSWORD_removes_legacy_password_of_persisted_security_database {
+    # Security databases persisted from older images have a Legacy_Auth password for SYSDBA.
+    $securityDbFolder = New-TemporaryDirectory
+    try {
+        Export-ImageSecurityDatabase -Destination $securityDbFolder
+        $securityDb = Get-SecurityDatabaseName
+        $volumeParameters = '-v', "$(Join-Path $securityDbFolder $securityDb):/opt/firebird/$securityDb"
+        $parameters = $volumeParameters + $legacyAuthByHand + '-e', 'FIREBIRD_DATABASE=test.fdb'
+
+        # First container: sets a Legacy_Auth password.
+        Use-Container -Parameters ($volumeParameters + '-e', 'FIREBIRD_USE_LEGACY_AUTH=true', '-e', 'FIREBIRD_ROOT_PASSWORD=masterkey') { }
+
+        # Without FIREBIRD_ROOT_PASSWORD, the security database is left untouched.
+        Use-Container -Parameters $parameters {
+            param($cId)
+            Assert-SysdbaLogin $cId 'masterkey' -ErrorMessage "Expected SYSDBA password of a persisted security database to be kept."
+        }
+        $count = Get-SysdbaCredentialCount $volumeParameters
+        assert ($count -eq '1 1') "Expected SYSDBA credentials (Srp, Legacy_Auth) to be kept, got '$count'."
+
+        # With FIREBIRD_ROOT_PASSWORD, only this password is valid.
+        Use-Container -Parameters ($parameters + '-e', 'FIREBIRD_ROOT_PASSWORD=passw0rd') {
+            param($cId)
+            Assert-SysdbaLogin $cId 'passw0rd' -ErrorMessage "Expected successful login with FIREBIRD_ROOT_PASSWORD."
+            Assert-SysdbaLogin $cId 'masterkey' -Fails -ErrorMessage "Expected failed login with the previous Legacy_Auth password."
+        }
+    }
+    finally {
+        Remove-Item $securityDbFolder -Force -Recurse
+    }
+}
+
+task Container_fails_with_unreadable_security_database {
+    # An unknown state must stop the container: it could have a well-known SYSDBA password.
+    $securityDbFolder = New-TemporaryDirectory
+    try {
+        $securityDb = Get-SecurityDatabaseName
+        $securityDbPath = Join-Path $securityDbFolder $securityDb
+        Set-Content -Path $securityDbPath -Value 'This is not a database.'
+
+        $output = Invoke-Container -DockerParameters '-v', "$($securityDbPath):/opt/firebird/$securityDb" 2>&1
+        assert ($LastExitCode -eq 1) "Expected container to fail with an unreadable security database."
+        $output | Contains -Pattern 'Cannot read SYSDBA credentials' -ErrorMessage "Expected error message about the security database."
+        $output | ContainsExactly -Pattern 'Starting Firebird' -ExpectedCount 0 -ErrorMessage "Expected Firebird to not be started."
+    }
+    finally {
+        Remove-Item $securityDbFolder -Force -Recurse
+    }
+}
+
+task SYSDBA_password_is_kept_for_persisted_security_database {
+    # The first container generates a password, stored in the persisted security database. A recreated container must
+    #   keep it, and must not have a SYSDBA.password file: only the first container knows the password.
+    #   https://github.com/FirebirdSQL/firebird-docker/issues/5
+    #   https://github.com/FirebirdSQL/firebird-docker/issues/53
+    $securityDbFolder = New-TemporaryDirectory
+    try {
+        Export-ImageSecurityDatabase -Destination $securityDbFolder
+        $securityDb = Get-SecurityDatabaseName
+        $volumeParameters = '-v', "$(Join-Path $securityDbFolder $securityDb):/opt/firebird/$securityDb"
+
+        $sysdbaPassword = Use-Container -Parameters $volumeParameters {
+            param($cId)
+            docker exec $cId awk -F= '/^ISC_PASSWORD/{print $2}' /opt/firebird/SYSDBA.password
+        }
+        assert ($sysdbaPassword -cmatch '^[A-Za-z0-9]{20}$') "Expected a 20-character alphanumeric SYSDBA password, got '$sysdbaPassword'."
+
+        # Recreated container, same security database. FIREBIRD_RANDOM_ROOT_PASSWORD makes no difference.
+        foreach ($randomRootPassword in 'true', 'false') {
+            Use-Container -Parameters ($volumeParameters + '-e', 'FIREBIRD_DATABASE=test.fdb', '-e', "FIREBIRD_RANDOM_ROOT_PASSWORD=$randomRootPassword") {
+                param($cId)
+
+                docker logs $cId |
+                    ContainsExactly -Pattern 'Generating random SYSDBA password' -ExpectedCount 0 -ErrorMessage "Expected no SYSDBA password generation for a persisted security database."
+
+                docker exec $cId test -e /opt/firebird/SYSDBA.password |
+                    ExitCodeIs -ExpectedValue 1 -ErrorMessage "Expected no SYSDBA.password file in a recreated container."
+
+                docker logs $cId |
+                    Contains -Pattern 'Keeping the existing SYSDBA password' -ErrorMessage "Expected log message indicating that SYSDBA password was kept."
+
+                Assert-SysdbaLogin $cId $sysdbaPassword -ErrorMessage "Expected successful login with SYSDBA password generated by the first container."
+            }
+        }
+    }
+    finally {
+        Remove-Item $securityDbFolder -Force -Recurse
+    }
+}
+
 task FIREBIRD_ROOT_PASSWORD_can_change_sysdba_password {
     Use-Container -Parameters '-e', 'FIREBIRD_DATABASE=test.fdb', '-e', 'FIREBIRD_ROOT_PASSWORD=passw0rd' {
         param($cId)
