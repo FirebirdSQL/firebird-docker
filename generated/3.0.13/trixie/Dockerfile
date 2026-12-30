@@ -139,6 +139,8 @@ ENV FIREBIRD_DATA=/var/lib/firebird/data
 #   Lock and shared memory files left in /tmp/firebird by the installer are removed (Firebird recreates them at runtime).
 #   See DECISIONS.md D-020 and https://github.com/FirebirdSQL/firebird-docker/issues/46
 RUN set -eux; \
+    # The installer creates 'firebird' with UID and GID 84, but silently uses other values if these are taken.
+    [ "$(id -u firebird):$(id -g firebird)" = '84:84' ]; \
     mkdir -p "$FIREBIRD_DATA"; \
     rm -rf /tmp/firebird/*; \
     cd /opt/firebird; \
