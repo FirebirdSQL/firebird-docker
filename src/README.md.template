@@ -106,9 +106,31 @@ The following environment variables can be used to customize the container.
 
 ### `FIREBIRD_ROOT_PASSWORD`
 
-Firebird installer generates a one-off password for `SYSDBA` and stores it in `/opt/firebird/SYSDBA.password`.
-
 If `FIREBIRD_ROOT_PASSWORD` is set, `SYSDBA` password will be changed. And the file `/opt/firebird/SYSDBA.password` will be removed.
+
+Otherwise, a random password for `SYSDBA` is generated on the container's first start and stored in `/opt/firebird/SYSDBA.password`. It is not printed to the container log. To read it:
+
+```bash
+docker exec MY_CONTAINER_NAME_OR_ID cat /opt/firebird/SYSDBA.password
+```
+
+Restarting a container keeps its password, while recreating it (e.g. `docker compose up` after an image update) generates a new one. Set `FIREBIRD_ROOT_PASSWORD` if you need a stable `SYSDBA` password.
+
+If `SYSDBA` already has a password in the security database (e.g. a [persisted](#persisting-the-security-database) one), it is kept and no password is generated.
+
+If `FIREBIRD_ROOT_PASSWORD` is set and `FIREBIRD_USE_LEGACY_AUTH` is not `true`, any legacy authentication password of `SYSDBA` found in the security database is removed.
+
+
+
+### `FIREBIRD_RANDOM_ROOT_PASSWORD`
+
+Set it to `false` to _not_ generate a random `SYSDBA` password when `FIREBIRD_ROOT_PASSWORD` is not set. `SYSDBA` then has no password and cannot connect over the network. Default is `true`.
+
+Other users, like the one created with `FIREBIRD_USER`, are not affected. Use one of them for routine administration.
+
+`SYSDBA` can still connect from inside the container, e.g. `docker exec -it MY_CONTAINER_NAME_OR_ID isql -user SYSDBA /var/lib/firebird/data/my_database.fdb`. This only works while there are no other connections to that database, and blocks new ones until you disconnect.
+
+It does not remove a password that `SYSDBA` already has in the security database (e.g. a [persisted](#persisting-the-security-database) one).
 
 
 
@@ -135,6 +157,10 @@ You may use `FIREBIRD_DATABASE_PAGE_SIZE` to set the database page size. And `FI
 ### `FIREBIRD_USE_LEGACY_AUTH`
 
 Enables [legacy authentication](https://firebirdsql.org/file/documentation/release_notes/html/en/3_0/rlsnotes30.html#rnfb30-compat-legacyauth) (not recommended).
+
+Legacy authentication only uses the first 8 characters of a password.
+
+Prefer this variable over enabling `Legacy_Auth` with `FIREBIRD_CONF_AuthServer` or your own `firebird.conf`: only this variable also sets the `SYSDBA` password for legacy authentication.
 
 
 
@@ -221,6 +247,7 @@ Or, with Docker Compose:
 > - The file must exist on the host before the container starts. With `-v` (or a Compose short syntax volume), a missing file is silently created as an empty _directory_, and Firebird cannot open the security database. `--mount` fails with an error instead.
 > - Use the file name of the Firebird version you run, and extract it from an image of that same major version.
 > - Do not rely on `/opt/firebird/SYSDBA.password`: it belongs to the container, not to your security database, and is not kept with it. Set `FIREBIRD_ROOT_PASSWORD` on every start, or keep track of the `SYSDBA` password yourself.
+> - A security database extracted from an image published before January 2027 may still have default `SYSDBA` passwords, which are the same for everyone who uses that image (including `masterkey`, for legacy authentication). Set `FIREBIRD_ROOT_PASSWORD` to replace them.
 > - When running as a non-root user, the file must be writable by that user (e.g. `chown 84:0 security5.fdb`).
 > - Never use the same file in two containers running at the same time.
 
