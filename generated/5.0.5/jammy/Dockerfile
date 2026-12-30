@@ -51,8 +51,10 @@ RUN set -eux; \
                 apt-get install -y --no-install-recommends libtinfo5 libncurses5 \
                 ;; \
             debian-trixie) \
-                curl -fSL -o /tmp/libtinfo5.deb http://deb.debian.org/debian/pool/main/n/ncurses/libtinfo5_6.4-4_amd64.deb; \
-                curl -fSL -o /tmp/libncurses5.deb http://deb.debian.org/debian/pool/main/n/ncurses/libncurses5_6.4-4_amd64.deb; \
+                curl -fSL -o /tmp/libtinfo5.deb https://deb.debian.org/debian/pool/main/n/ncurses/libtinfo5_6.4-4_amd64.deb; \
+                curl -fSL -o /tmp/libncurses5.deb https://deb.debian.org/debian/pool/main/n/ncurses/libncurses5_6.4-4_amd64.deb; \
+                echo "dd347f794e651039e7b4c391f86c674fed7f415b3dca6b0937beb0d470f09c1a  /tmp/libtinfo5.deb" | sha256sum -c -; \
+                echo "02f4f7f52c4ce2fc4021793a931bfd85f7870554b8e4d56576d73a4ed0bdb390  /tmp/libncurses5.deb" | sha256sum -c -; \
                 dpkg -i /tmp/libtinfo5.deb /tmp/libncurses5.deb; \
                 rm -f /tmp/libtinfo5.deb /tmp/libncurses5.deb \
                 ;; \
