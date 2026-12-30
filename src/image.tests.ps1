@@ -323,7 +323,10 @@ task SYSDBA_password_file_allows_remote_login {
 # Counts SYSDBA records (Srp and Legacy_Auth) in a security database. Prints two numbers, e.g. "1 0".
 #   $Parameters: additional 'docker run' parameters (e.g. to bind-mount a security database).
 function Get-SysdbaCredentialCount([string[]]$Parameters) {
-    $sql = 'SET HEADING OFF; SELECT (SELECT COUNT(*) FROM PLG$SRP WHERE PLG$USER_NAME = ''SYSDBA''), (SELECT COUNT(*) FROM PLG$USERS WHERE PLG$USER_NAME = ''SYSDBA'') FROM RDB$DATABASE;'
+    # Firebird 6+: these tables are in schemas.
+    $major = [int](docker run --rm $env:FULL_IMAGE_NAME printenv FIREBIRD_MAJOR)
+    $searchPath = $major -ge 6 ? 'SET SEARCH_PATH TO PLG$SRP, PLG$LEGACY_SEC, SYSTEM; ' : ''
+    $sql = $searchPath + 'SET HEADING OFF; SELECT (SELECT COUNT(*) FROM PLG$SRP WHERE PLG$USER_NAME = ''SYSDBA''), (SELECT COUNT(*) FROM PLG$USERS WHERE PLG$USER_NAME = ''SYSDBA'') FROM RDB$DATABASE;'
     $output = $sql | docker run --rm -i $Parameters $env:FULL_IMAGE_NAME isql -b -q -user SYSDBA security.db
     assert ($LastExitCode -eq 0) "Expected to read the security database."
     return (($output -join ' ') -replace '\s+', ' ').Trim()

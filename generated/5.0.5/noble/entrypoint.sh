@@ -175,15 +175,25 @@ change_sysdba_password() {
     fi
 }
 
+# Prints the SQL command that makes the user tables (PLG$SRP and PLG$USERS) visible without a schema name.
+#   Firebird 6+ keeps them in the schemas PLG$SRP and PLG$LEGACY_SEC. Older versions have no schemas: prints nothing.
+user_tables_search_path() {
+    if [ "$FIREBIRD_MAJOR" -ge "6" ]; then
+        printf '%s' 'SET SEARCH_PATH TO PLG$SRP, PLG$LEGACY_SEC, SYSTEM;'
+    fi
+}
+
 # usage: count_sysdba_credentials TABLE
 #    ie: count_sysdba_credentials 'PLG$SRP'
 # Prints how many SYSDBA records exist in TABLE of the security database: 'PLG$SRP' (Srp) or 'PLG$USERS' (Legacy_Auth).
 #   A missing table counts as zero. Any other failure stops the container: an unknown state must never be handled as
 #   "SYSDBA already has a password".
 count_sysdba_credentials() {
-    local output
+    local output search_path
+    search_path=$(user_tables_search_path)
     # [Tabs ahead]
     output=$(/opt/firebird/bin/isql -b -q -user SYSDBA security.db <<-EOL
+			$search_path
 			SET HEADING OFF;
 			SET TERM ^;
 			EXECUTE BLOCK RETURNS (N INTEGER) AS
@@ -205,12 +215,14 @@ count_sysdba_credentials() {
 
 # Removes the Legacy_Auth password of SYSDBA from the security database, if there is one.
 remove_sysdba_legacy_password() {
-    local legacy_credentials
+    local legacy_credentials search_path
+    search_path=$(user_tables_search_path)
     legacy_credentials=$(count_sysdba_credentials 'PLG$USERS')
     if [ "$legacy_credentials" -gt 0 ]; then
         echo "Removing SYSDBA password for Legacy_Auth: FIREBIRD_USE_LEGACY_AUTH is not 'true'."
         # [Tabs ahead]
         /opt/firebird/bin/isql -b -q -user SYSDBA security.db <<-EOL
+				$search_path
 				DELETE FROM PLG\$USERS WHERE PLG\$USER_NAME = 'SYSDBA';
 				COMMIT;
 			EOL
