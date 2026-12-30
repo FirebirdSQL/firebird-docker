@@ -30,6 +30,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Default for all jobs. Jobs that need more declare it.
+permissions:
+  contents: read
+
 jobs:
   determine-scope:
     runs-on: ubuntu-latest
@@ -62,13 +66,12 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Install tools
         shell: pwsh
         run: |
-          Install-Module InvokeBuild -Force
-          Install-Module PSFirebird -MinimumVersion '1.0.0' -Force
+          Install-Module InvokeBuild -RequiredVersion 5.14.23 -Force
 
       - name: Run unit tests
         # Pure logic (Docker tags, image selection), no Docker required. Runs first: a failure here must stop the job.
@@ -76,7 +79,7 @@ jobs:
         if: matrix.arch == 'amd64'
         shell: pwsh
         run: |
-          Install-Module Pester -Force -SkipPublisherCheck
+          Install-Module Pester -RequiredVersion 6.3.0 -Force -SkipPublisherCheck
           Invoke-Pester src/tags.tests.ps1, src/functions.tests.ps1 -Output Detailed -CI
 
       - name: Build
