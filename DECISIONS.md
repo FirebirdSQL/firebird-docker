@@ -142,7 +142,7 @@ Also adds `tzdata` to Noble's distro `extraPackages` (matching Jammy). FB3 relie
 - **Why the `Legacy_Auth` record is removed with `FIREBIRD_ROOT_PASSWORD`:** security databases persisted from older images still have `masterkey`. Legacy-only clients that connect as SYSDBA need `FIREBIRD_USE_LEGACY_AUTH=true`.
 - **Why the password is not printed:** container logs are often readable by more people than the container itself (log aggregators, CI output).
 - **Why generating is the default:** requiring `FIREBIRD_ROOT_PASSWORD`, or making `false` the default, is stricter but breaks existing setups that read `SYSDBA.password`.
-- **Trade-off:** the credentials are removed with a `DELETE` on the `PLG$SRP` and `PLG$USERS` tables, because `DROP USER SYSDBA USING PLUGIN Srp` fails on Firebird 4 and 5 in a direct connection to the security database. A SYSDBA user dropped on purpose from a persisted security database is created again, unless `FIREBIRD_RANDOM_ROOT_PASSWORD=false`.
+- **Trade-off:** the credentials are removed with a `DELETE` on the `PLG$SRP` and `PLG$USERS` tables, because `DROP USER SYSDBA USING PLUGIN Srp` fails on Firebird 4 and 5 in a direct connection to the security database. Firebird 6 keeps these tables in the schemas `PLG$SRP` and `PLG$LEGACY_SEC`, so the search path is set first. A SYSDBA user dropped on purpose from a persisted security database is created again, unless `FIREBIRD_RANDOM_ROOT_PASSWORD=false`.
 
 ## D-022: Bullseye images are no longer built
 

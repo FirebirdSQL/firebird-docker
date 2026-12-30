@@ -108,7 +108,11 @@ RUN set -eux; \
         if [ "$n" -gt 600 ]; then echo 'Firebird server did not stop after the installation' >&2; exit 1; fi; \
         sleep 0.1; \
     done; \
+    # Firebird 6+: these tables are in schemas.
+    sql_search_path=''; \
+    if [ "$FIREBIRD_MAJOR" -ge 6 ]; then sql_search_path='SET SEARCH_PATH TO PLG$SRP, PLG$LEGACY_SEC, SYSTEM;'; fi; \
     printf '%s\n' \
+        "$sql_search_path" \
         "DELETE FROM PLG\$SRP WHERE PLG\$USER_NAME = 'SYSDBA';" \
         "DELETE FROM PLG\$USERS WHERE PLG\$USER_NAME = 'SYSDBA';" \
         "COMMIT;" | /opt/firebird/bin/isql -b -q -user SYSDBA security.db; \
