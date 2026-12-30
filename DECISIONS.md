@@ -116,7 +116,7 @@ Decisions made during the v2 rewrite, with rationale.
 
 Also adds `tzdata` to Noble's distro `extraPackages` (matching Jammy). FB3 relies on libc `localtime()` for the `TZ` env var, which requires `/usr/share/zoneinfo` — the Ubuntu Noble base image, like Jammy, ships without it. FB4+ embeds its own zoneinfo and is unaffected, which is why the gap surfaced only when re-enabling FB3 builds on Noble.
 
-**Amended by D-023** for Noble: the `.deb` files now come from Launchpad instead of the jammy archive pool.
+**Amended by D-023** for Noble: the `.deb` files now come from Launchpad instead of the jammy archive pool. For Trixie, the files are downloaded over HTTPS and verified by SHA-256, against the `Packages` index of `bookworm`.
 
 ## D-018: publish-fork auto-commit is gated to the fork's default branch
 
@@ -138,7 +138,7 @@ Also adds `tzdata` to Noble's distro `extraPackages` (matching Jammy). FB3 relie
 
 ## D-023: Noble `libncurses5`/`libtinfo5` come from Launchpad, verified by SHA-256
 
-**Decision:** For FB3 on Noble, download the pinned jammy `libncurses5`/`libtinfo5` `.deb` files from `https://launchpad.net/ubuntu/+archive/primary/+files/` instead of `archive.ubuntu.com`, and verify their SHA-256 before installing. Amends D-017; Trixie is unchanged.
+**Decision:** For FB3 on Noble, download the pinned jammy `libncurses5`/`libtinfo5` `.deb` files from `https://launchpad.net/ubuntu/+archive/primary/+files/` instead of `archive.ubuntu.com`, and verify their SHA-256 before installing. Amends D-017; the source of the Trixie packages is unchanged.
 
 **Rationale:** `archive.ubuntu.com` only keeps the current version of a package. Each jammy `ncurses` security update removed the pinned `.deb` files, which then returned 404 and failed every FB3 Noble build. Because the build stops at the first failed image, this blocked the whole publish, including the weekly refresh of all other images (three consecutive runs in December 2026). Launchpad keeps superseded versions, so a pinned URL keeps working. The trade-off is that a new `ncurses` security update no longer announces itself by breaking the build: the pin must be bumped deliberately. The checksums match the `Packages` index of `jammy-security`.
 
