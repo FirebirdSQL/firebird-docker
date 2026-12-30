@@ -17,7 +17,7 @@ src/README.md.template         # README generator
 ## Key Rules
 - `assets.json` is the single source of truth. Never hard-code versions or URLs elsewhere.
 - Use `{{VAR}}` template syntax (simple string replacement). Never `<% %>` or `ExpandString`.
-- PSFirebird v1.0.0+ from PSGallery is a dependency. Do NOT reference `./tmp/PSFirebird/`.
+- PSFirebird v1.0.0+ from PSGallery is a dependency of `Update-Assets` and `Build-Snapshot` only. Do NOT reference `./tmp/PSFirebird/`.
 - `./tmp/` is for temporary files only. Never commit or reference in production code.
 - Default distro: `trixie`. Blocked: none. `Test` runs on the default distro only (D-024).
 - ARM64 only for Firebird 5+. No QEMU — use native ARM64 GitHub runners.
@@ -36,7 +36,7 @@ Invoke-Build Build -VersionFilter 5 -DistributionFilter bookworm  # Filtered
 - Tests use `InvokeBuild` tasks in `src/image.tests.ps1`
 - Tests require Docker daemon running
 - Filter: `-TestFilter 'task_name'`
-- PSFirebird used in tests for DB operations via `inet://` protocol
+- Tests use the Firebird tools of the image (`docker exec ... isql`). PSFirebird is not used in tests
 
 ## Documentation
 - `README.md` — End users (auto-generated from template)

@@ -1,0 +1,10 @@
+# Keeps the pinned actions up to date. PowerShell modules are not supported: update their versions by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']

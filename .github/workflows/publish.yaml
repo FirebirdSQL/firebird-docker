@@ -25,6 +25,10 @@ on:
 concurrency:
   group: ${{ github.workflow }}
 
+# Default for all jobs. Jobs that need more declare it.
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     if: ${{ github.repository == 'FirebirdSQL/firebird-docker' }}
@@ -37,19 +41,19 @@ jobs:
             runner: ubuntu-latest
           - arch: arm64
             runner: ubuntu-24.04-arm
+    environment: dockerhub  # Docker Hub credentials. See DECISIONS.md D-026.
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Install tools
         shell: pwsh
         run: |
-          Install-Module InvokeBuild -Force
-          Install-Module PSFirebird -MinimumVersion '1.0.0' -Force
+          Install-Module InvokeBuild -RequiredVersion 5.14.23 -Force
 
       - name: Run unit tests
         # Pure logic (Docker tags, image selection), no Docker required. Runs first: a failure here must stop the job.
@@ -57,7 +61,7 @@ jobs:
         if: matrix.arch == 'amd64'
         shell: pwsh
         run: |
-          Install-Module Pester -Force -SkipPublisherCheck
+          Install-Module Pester -RequiredVersion 6.3.0 -Force -SkipPublisherCheck
           Invoke-Pester src/tags.tests.ps1, src/functions.tests.ps1 -Output Detailed -CI
 
       - name: Build
@@ -77,7 +81,7 @@ jobs:
       - name: Login to Docker Hub
         id: login
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -92,7 +96,7 @@ jobs:
 
       - name: Upload digests
         if: ${{ !cancelled() && (steps.push.outcome == 'success' || steps.push.outcome == 'failure') }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digests-${{ matrix.arch }}
           path: generated/digests-*.json
@@ -103,29 +107,29 @@ jobs:
     # Runs even if some images failed: publishes the ones available for all their architectures.
     if: ${{ !cancelled() && github.repository == 'FirebirdSQL/firebird-docker' }}
     needs: build-and-test
+    environment: dockerhub  # Docker Hub credentials. See DECISIONS.md D-026.
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Download digests
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: generated
           pattern: digests-*
           merge-multiple: true
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Install tools
         shell: pwsh
         run: |
-          Install-Module InvokeBuild -Force
-          Install-Module PSFirebird -MinimumVersion '1.0.0' -Force
+          Install-Module InvokeBuild -RequiredVersion 5.14.23 -Force
 
       - name: Login to Docker Hub
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -145,13 +149,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Install tools
         shell: pwsh
         run: |
-          Install-Module InvokeBuild -Force
-          Install-Module PSFirebird -MinimumVersion '1.0.0' -Force
+          Install-Module InvokeBuild -RequiredVersion 5.14.23 -Force
 
       - name: Generate Dockerfiles and update README
         shell: pwsh
